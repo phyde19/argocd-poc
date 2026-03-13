@@ -20,7 +20,7 @@ argocd-poc/
 │   └── application.yaml       #   ArgoCD Application CRD
 └── scripts/                   # Manual deploy/teardown helpers
     ├── deploy.sh              #   Deploy manifests directly with oc (no ArgoCD)
-    └── teardown.sh            #   Delete the project and all resources
+    └── teardown.sh            #   Remove deployed resources (does NOT delete the namespace)
 ```
 
 ## Prerequisites
@@ -29,22 +29,40 @@ argocd-poc/
 - ArgoCD installed (e.g. via the OpenShift GitOps Operator)
 - An Azure DevOps repo to push the manifests to
 - An ADO Personal Access Token with **Code (Read)** scope
+- Two **pre-existing** OpenShift namespaces (this POC does not create namespaces):
+  - One where ArgoCD is running
+  - One where the app will be deployed
+
+## Placeholders
+
+Replace these throughout the config files before applying:
+
+| Placeholder | Where used | Value |
+|---|---|---|
+| `{ARGOCD_NAMESPACE}` | `repo-secret.yaml`, `application.yaml` | Namespace where ArgoCD is running |
+| `{APP_NAMESPACE}` | `application.yaml`, scripts (via env var) | Namespace where the app should be deployed |
+| `{ORG}` | `repo-secret.yaml`, `application.yaml` | Azure DevOps organization name |
+| `{PROJECT}` | `repo-secret.yaml`, `application.yaml` | Azure DevOps project name |
+| `{REPO}` | `repo-secret.yaml`, `application.yaml` | Azure DevOps repo name |
+| `{YOUR_ADO_PAT}` | `repo-secret.yaml` | ADO Personal Access Token (Code Read scope) |
 
 ## Quick start
 
 ### Option A: Manual deploy first (recommended for sanity check)
 
-Deploy the manifests directly with `oc` to verify they work before involving ArgoCD.
+Deploy the manifests directly with `oc` to verify they work before involving ArgoCD. The scripts read `APP_NAMESPACE` from your environment:
 
 ```bash
+export APP_NAMESPACE=your-app-namespace
 ./scripts/deploy.sh
 ```
 
-The script creates a `hello-argocd` namespace, applies the manifests, waits for the pod to come up, and prints the route URL with a health check.
+The script verifies the namespace exists, applies the manifests, waits for the pod, and prints the route URL with a health check.
 
-When done, tear it down:
+When done, clean up the resources (the namespace itself is not deleted):
 
 ```bash
+export APP_NAMESPACE=your-app-namespace
 ./scripts/teardown.sh
 ```
 
@@ -69,14 +87,7 @@ git add manifests/ && git commit -m "add hello-argocd manifests" && git push
 
 #### 3. Register the repo with ArgoCD
 
-Edit `argocd-config/repo-secret.yaml` and replace:
-
-| Placeholder | Value |
-|---|---|
-| `{ORG}` | Your ADO organization |
-| `{PROJECT}` | Your ADO project |
-| `{REPO}` | Your ADO repo name |
-| `{YOUR_ADO_PAT}` | The PAT from step 2 |
+Edit `argocd-config/repo-secret.yaml` — replace `{ARGOCD_NAMESPACE}`, `{ORG}`, `{PROJECT}`, `{REPO}`, and `{YOUR_ADO_PAT}`.
 
 ```bash
 oc apply -f argocd-config/repo-secret.yaml
@@ -86,7 +97,7 @@ Verify in the ArgoCD console: **Settings > Repositories** — your ADO URL shoul
 
 #### 4. Create the ArgoCD Application
 
-Edit `argocd-config/application.yaml` with the same `{ORG}`, `{PROJECT}`, `{REPO}` values.
+Edit `argocd-config/application.yaml` — replace `{ARGOCD_NAMESPACE}`, `{APP_NAMESPACE}`, `{ORG}`, `{PROJECT}`, `{REPO}`.
 
 ```bash
 oc apply -f argocd-config/application.yaml
@@ -95,7 +106,7 @@ oc apply -f argocd-config/application.yaml
 ArgoCD will immediately sync. Watch it in the console or via CLI:
 
 ```bash
-oc get pods -n hello-argocd -w
+oc get pods -n {APP_NAMESPACE} -w
 ```
 
 #### 5. Test the GitOps loop
@@ -112,9 +123,8 @@ ArgoCD will detect the change within its polling interval (~3 min) and reconcile
 
 ## Configuration notes
 
-- **ArgoCD namespace**: Defaults to `openshift-gitops` (standard for the OpenShift GitOps Operator). If yours differs, update `metadata.namespace` in both files under `argocd-config/`.
 - **Sync policy**: Auto-sync is enabled with `selfHeal` (reverts manual cluster edits) and `prune` (removes resources deleted from git).
-- **Namespace creation**: The Application is configured with `CreateNamespace=true`, so the `hello-argocd` namespace is created automatically.
+- **No namespace creation**: The Application does **not** use `CreateNamespace=true`. Both the ArgoCD namespace and the app namespace must exist before applying.
 
 ## Troubleshooting
 
@@ -124,3 +134,4 @@ ArgoCD will detect the change within its polling interval (~3 min) and reconcile
 | Application stuck in "Unknown" | `repoURL` or `path` doesn't match — verify the URL and that `manifests/` exists at the repo root |
 | ImagePullBackOff | Cluster can't reach `docker.io` — check network policies or pull-through cache |
 | Route returns 503 | Pod isn't ready yet — wait a few seconds and retry |
+| "namespace not found" | The `{APP_NAMESPACE}` doesn't exist — ask your cluster admin to create it |

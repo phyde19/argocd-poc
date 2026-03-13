@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-NAMESPACE="hello-argocd"
+# ---------------------------------------------------------------
+# Set this to your existing OpenShift project/namespace for the app
+NAMESPACE="${APP_NAMESPACE:?Set APP_NAMESPACE before running (e.g. export APP_NAMESPACE=my-project)}"
+# ---------------------------------------------------------------
+
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 MANIFESTS_DIR="$SCRIPT_DIR/../manifests"
 
@@ -17,13 +21,10 @@ echo "User:      $(oc whoami)"
 echo "Namespace: $NAMESPACE"
 echo ""
 
-if oc get project "$NAMESPACE" &>/dev/null; then
-  echo "Project '$NAMESPACE' already exists."
-else
-  echo "Creating project '$NAMESPACE'..."
-  oc new-project "$NAMESPACE" --display-name="Hello ArgoCD POC" || true
+if ! oc get project "$NAMESPACE" &>/dev/null; then
+  echo "ERROR: project '$NAMESPACE' does not exist. Ask your cluster admin to create it."
+  exit 1
 fi
-echo ""
 
 echo "Applying configmap..."
 oc apply -f "$MANIFESTS_DIR/configmap.yaml" -n "$NAMESPACE"
