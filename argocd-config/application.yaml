@@ -1,0 +1,27 @@
+# ArgoCD Application — watches the manifests/ directory in the Git repo
+# and syncs to the target OpenShift namespace.
+#
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: hello-argocd
+  namespace: openshift-gitops
+spec:
+  project: default
+
+  source:
+    repoURL: https://dev.azure.com/{ORG}/{PROJECT}/_git/{REPO}
+    targetRevision: main
+    path: manifests
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: hello-argocd
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ApplyOutOfSyncOnly=true
